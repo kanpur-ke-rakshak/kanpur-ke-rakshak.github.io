@@ -10,7 +10,7 @@ const $ = id => document.getElementById(id), V = (x = 0, y = 0, z = 0) => new TH
 const TOUCH = matchMedia('(pointer: coarse)').matches || new URLSearchParams(location.search).has('touch'); document.body.classList.toggle('touch', TOUCH);
 const renderer = new THREE.WebGLRenderer({ canvas: $('gl'), antialias: true, powerPreference: 'high-performance' }); renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.02; renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap; renderer.shadowMap.autoUpdate = false; // the shadow is redrawn every second frame: half the work, same look
 const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(66, 1, .2, 7000); // Picture quality steps itself up or down to stay smooth, and is remembered. The last step of a computer also has the glow.
-const QKEY = 'kanpur-rakshak-q', LV = TOUCH ? [.6, .75, .9, 1.1, 1.4] : [.6, .8, 1, 1.25, 1.5]; let lv = 2; try { lv = LV[localStorage.getItem(QKEY)] ? +localStorage.getItem(QKEY) : 2; } catch { /* private window */ }
+const QKEY = 'kanpur-rakshak-q', LV = TOUCH ? [.7, .8, .9, 1.1, 1.4] : [.7, .85, 1, 1.25, 1.5]; let lv = 2; try { lv = LV[localStorage.getItem(QKEY)] ? +localStorage.getItem(QKEY) : 2; } catch { /* private window */ }
 let ratio = Math.min(devicePixelRatio, LV[lv]), composer = null, bloom;
 const sky = buildSky(scene, renderer, TOUCH); gearMat.envMap = scene.environment; gearMat.envMapIntensity = .5; const fx = buildFx(scene, TOUCH), load = k => $('load').style.setProperty('--k', k);
 const [city] = await Promise.all([buildCity(scene, TOUCH), loadPeople(k => load(k * .8))]); load(.85);
