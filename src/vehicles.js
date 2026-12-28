@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { paintGeo, bx, cy } from './detail.js'; import { mergeGeometries } from '../vendor/BufferGeometryUtils.js'; import { uNight } from './city.js';
+import { paintGeo, bx, cy } from './detail.js'; import { mergeGeometries } from '../vendor/BufferGeometryUtils.js'; import { uNight, uNoise, NOISE } from './city.js';
 // Everything on wheels, modelled part by part. The colour of a part also says what it is made of.
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), GLASS = '#10161c', TYRE = '#17181a', CHROME = '#c4c8cc', LAMP = '#fff4d2', TAIL = '#b8170e', DARK = '#1f2124', AMBER = '#e8861a';
 const MADE = { [GLASS]: 1, [TYRE]: 2, [CHROME]: 3, [LAMP]: 4, [TAIL]: 5, [DARK]: 2 }; // everything else is paint
@@ -25,10 +25,10 @@ export function finish(list) {
 // Without the small parts, for a vehicle further down the street.
 export const rough = list => list.filter(g => { g.computeBoundingSphere(); return g.boundingSphere.radius > .28; });
 let mat; export const vehicleMat = () => { if (mat) return mat; mat = new THREE.MeshStandardMaterial({ vertexColors: true, map: words(), roughness: .4, side: THREE.DoubleSide });
-  mat.onBeforeCompile = s => { s.uniforms.uNight = uNight; s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float aK; varying float vK; varying vec3 vO;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvK = aK; vO = position;')
+  mat.onBeforeCompile = s => { s.uniforms.uNight = uNight; s.uniforms.uNoise = uNoise; s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float aK; varying float vK; varying vec3 vO;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvK = aK; vO = position;')
     // only paint takes the colour of the single vehicle
     .replace('#include <color_vertex>', 'vColor = vec4(color.rgb, 1.);\n#ifdef USE_INSTANCING_COLOR\nif (aK < .5 && min(color.r, min(color.g, color.b)) > .95) vColor.rgb = instanceColor.rgb;\n#endif');
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vK; varying vec3 vO; uniform float uNight; float gD = 0.; float h2(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5); } float n2(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(h2(i), h2(i + vec2(1, 0)), f.x), mix(h2(i + vec2(0, 1)), h2(i + vec2(1, 1)), f.x), f.y); }')
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vK; varying vec3 vO; uniform float uNight; float gD = 0.; ' + NOISE('n2') + '')
       .replace('#include <map_fragment>', '#include <map_fragment>\nif (length(vViewPosition) < 1.5) discard;') // never in front of the camera
       .replace('#include <color_fragment>', '#include <color_fragment>\n{ float g = n2(vO.zy * 5. + vO.x) * .6 + n2(vO.zy * 23.) * .4; gD = clamp(smoothstep(.95, .15, vO.y) * .55 * (.4 + g) + smoothstep(.62, .8, g) * .16, 0., 1.) * step(vK, .5); gD = vK > 1.5 && vK < 2.5 ? .3 * g : gD; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.24, .185, .125), gD); if (vK > .5 && vK < 1.5) { float k = vO.x * .9 + vO.y * 1.3 + vO.z * .5; diffuseColor.rgb += vec3(.10, .13, .16) * (smoothstep(.2, .5, fract(k)) * (1. - smoothstep(.5, .56, fract(k)))) + vec3(.03, .04, .05); } }')
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vK < .5 ? mix(.27, .85, gD) : vK < 1.5 ? .06 : vK < 2.5 ? .8 : vK < 3.5 ? .22 : vK < 5.5 ? .15 : .55;').replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vK > 2.5 && vK < 3.5 ? .9 : vK > .5 && vK < 1.5 ? .35 : 0.;')

@@ -65,11 +65,14 @@ export function buildStreet(scene, city, phone) {
     return out;
   }
   const pose = (o, m, x, y, z, a, tx = 0, tz = 0) => m.setMatrixAt(o.i, M.compose(P.set(x, y, z), Q.setFromEuler(E.set(tx, a, tz, 'YXZ')), S.set(1, 1, 1)));
-  function refresh(p) {
-    if (Math.hypot(p.x - at.x, p.z - at.z) < 14) return; at.copy(p); active.length = 0; for (const m of [...Object.values(pools), flag, bulb]) m.count = 0; const R = Math.ceil(far / 60), I = Math.floor(p.x / 60), J = Math.floor(p.z / 60), near = [];
-    for (let i = -R; i <= R; i++) for (let j = -R; j <= R; j++) { const c = cells.get((I + i) * 4096 + J + j); if (c) for (const o of c.list || fill(c)) { o.away = Math.hypot(o.x - p.x, o.z - p.z); if (o.away < far) near.push(o); } } near.sort((a, b) => a.away - b.away);
+  // On a phone, things more than a few steps behind the camera are left out until you turn round.
+  const unseen = (x, z, p, yaw) => { if (!phone) return false; const dx = x - p.x, dz = z - p.z, d = Math.hypot(dx, dz); return d > 16 && -(dx * Math.sin(yaw) + dz * Math.cos(yaw)) < d * .3; };
+  const turned = yaw => phone && Math.abs(Math.atan2(Math.sin(yaw - faced), Math.cos(yaw - faced))) > .25; let faced = 9;
+  function refresh(p, yaw = 0) {
+    if (Math.hypot(p.x - at.x, p.z - at.z) < (phone ? 5 : 14) && !turned(yaw)) return; faced = yaw; at.copy(p); active.length = 0; for (const m of [...Object.values(pools), flag, bulb]) m.count = 0; const R = Math.ceil(far / 60), I = Math.floor(p.x / 60), J = Math.floor(p.z / 60), near = [];
+    for (let i = -R; i <= R; i++) for (let j = -R; j <= R; j++) { const c = cells.get((I + i) * 4096 + J + j); if (c) for (const o of c.list || fill(c)) { o.away = Math.hypot(o.x - p.x, o.z - p.z); if (o.away < far && !unseen(o.x, o.z, p, yaw)) near.push(o); } } near.sort((a, b) => a.away - b.away);
     for (const o of near) { if (o.k === 'line') { if (flag.count < 60) for (const m of [flag, bulb]) m.setMatrixAt(m.count++, M.compose(P.set(o.x, o.y + (m === bulb ? .12 : 0), o.z), Q.setFromAxisAngle(UP, o.a), S.set(m === bulb ? o.t : 1, 1, o.t))); continue; }
-      const m = o.m = pools[KINDS[o.k].gloss && o.away > (phone ? 17 : 22) ? o.k + '-far' : o.k]; if (m.count >= m.instanceMatrix.count) continue; o.i = m.count++; const f = down.get(o.id); f ? pose(o, m, f.x, f.y, f.z, f.a, f.tx, f.tz) : pose(o, m, o.x, 0, o.z, o.a); const T = KINDS[o.k].tint; if (T) m.setColorAt(o.i, C.set(T[Math.floor(o.s * 997) % T.length])); active.push(o); }
+      const m = o.m = pools[KINDS[o.k].gloss && o.away > (phone ? 10 : 22) ? o.k + '-far' : o.k]; if (m.count >= m.instanceMatrix.count) continue; o.i = m.count++; const f = down.get(o.id); f ? pose(o, m, f.x, f.y, f.z, f.a, f.tx, f.tz) : pose(o, m, o.x, 0, o.z, o.a); const T = KINDS[o.k].tint; if (T) m.setColorAt(o.i, C.set(T[Math.floor(o.s * 997) % T.length])); active.push(o); }
     for (const m of [...Object.values(pools), flag, bulb]) { m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; }
   }
   // Knock over everything within r of c. Returns what fell, so the game can react.

@@ -40,12 +40,16 @@ export function pushOut(p, r) {
 // How far (0..1) one can see from a to b.
 export function reach(a, b, step = .8) { const n = Math.ceil(Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z) / step); for (let i = 1; i <= n; i++) { const k = i / n; if (solidAt(a.x + (b.x - a.x) * k, a.y + (b.y - a.y) * k, a.z + (b.z - a.z) * k)) return (i - 1) / n; } return 1; }
 
+// One small picture of random grey values. Reading it is far cheaper on a phone than working out the same noise for every pixel.
+const NS = 128, noiseMap = new THREE.DataTexture(Uint8Array.from({ length: NS * NS }, (_, i) => rnd(i * 1.37 + 11) * 255), NS, NS, THREE.RedFormat); noiseMap.wrapS = noiseMap.wrapT = THREE.RepeatWrapping; noiseMap.minFilter = noiseMap.magFilter = THREE.LinearFilter; noiseMap.needsUpdate = true;
+export const uNoise = { value: noiseMap }, NOISE = name => `uniform sampler2D uNoise; float ${name}(vec2 p) { vec2 i = floor(p), f = p - i; f = f * f * (3. - 2. * f); return texture2D(uNoise, (mod(i, 128.) + f + .5) / 128.).r; }`;
+
 // ---------- house fronts, painted in the shader so they stay sharp up close ----------
 export const uNight = { value: 0 }, uWet = { value: 0 }; const uShop = { value: null }, uWall = { value: null }, uPlaster = { value: null };
 function facade(real) {
   const m = new THREE.MeshStandardMaterial({ roughness: .9 });
   m.onBeforeCompile = s => {
-    Object.assign(s.uniforms, { uNight, uShop, uWall, uPlaster });
+    Object.assign(s.uniforms, { uNoise, uNight, uShop, uWall, uPlaster });
     s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>
       ${real ? 'attribute vec4 aFace; attribute vec3 aMeta;' : 'attribute vec2 aSeed;'} varying vec4 vF; varying vec3 vM, vW, vN;`).replace('#include <begin_vertex>', `#include <begin_vertex>
       ${real ? 'vF = aFace; vM = aMeta;' : `vec3 sz = vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz)), q = position * sz;
@@ -54,7 +58,7 @@ function facade(real) {
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
       varying vec4 vF; varying vec3 vM, vW, vN; uniform float uNight; uniform sampler2D uShop, uWall, uPlaster; float gGlass = 0.; vec3 gGlow = vec3(0.);
       float h1(float n) { return fract(sin(n * 91.345) * 47453.5453); } float h2(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-      float n2(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(h2(i), h2(i + vec2(1, 0)), f.x), mix(h2(i + vec2(0, 1)), h2(i + vec2(1, 1)), f.x), f.y); }
+      ${NOISE('n2')}
       float inside(vec2 p, vec2 a, vec2 b, vec2 w) { vec2 s = smoothstep(a - w, a + w, p) * (1. - smoothstep(b - w, b + w, p)); return s.x * s.y; }
       vec3 brick(vec2 p) { p /= vec2(.24, .085); p.x += .5 * mod(floor(p.y), 2.); vec2 f = fract(p), w = fwidth(p); float far = clamp(max(w.x, w.y) * 1.6, 0., 1.), j = inside(f, vec2(.05, .12), vec2(.95, .9), w * .5 + .01); vec3 c = mix(vec3(.30, .085, .05), vec3(.46, .16, .09), h2(floor(p))); return mix(mix(vec3(.38, .33, .28), c, j), vec3(.38, .13, .08), far); }
       vec3 wall(float s) { float k = floor(h1(s) * 9.); return k < 1. ? vec3(.80, .62, .32) : k < 2. ? vec3(.74, .42, .35) : k < 3. ? vec3(.36, .55, .66) : k < 4. ? vec3(.78, .74, .65) : k < 5. ? vec3(.78, .56, .42) : k < 6. ? vec3(.52, .64, .42) : k < 7. ? vec3(.82, .80, .76) : k < 8. ? vec3(.74, .58, .36) : vec3(.60, .54, .50); }`)
@@ -103,7 +107,7 @@ export function tiles(m, S = 500) {
   for (let i = 0; i < N; i += n) { const a = at(i), k = Math.floor(p.getX(a) / S) + ',' + Math.floor(p.getZ(a) / S); let l = by.get(k); if (!l) by.set(k, l = []); for (let j = 0; j < n; j++) l.push(at(i + j)); }
   return [...by.values()].map(l => { const o = m.clone(false), q = o.geometry = new THREE.BufferGeometry(), b = new THREE.Box3(), v = new THREE.Vector3(); for (const k in g.attributes) q.setAttribute(k, g.attributes[k]); q.setIndex(l); for (const i of l) b.expandByPoint(v.fromBufferAttribute(p, i)); q.boundingBox = b; q.boundingSphere = b.getBoundingSphere(new THREE.Sphere()); return o; });
 }
-const flat = (o, order) => { o.renderOrder = order; o.material.depthWrite = false; o.receiveShadow = true; o.matrixAutoUpdate = false; return o; };
+const flat = (o, order) => { o.renderOrder = order + 40; /* after everything that stands, so hidden ground costs nothing */ o.material.depthWrite = false; o.receiveShadow = true; o.matrixAutoUpdate = false; return o; };
 function ribbon(list, y = 0) { // [{q, w, off?}] -> one mesh, uv in metres
   const pos = [], uv = [], ix = [], half = [];
   for (const { q, w, off = 0 } of list) {
@@ -136,16 +140,18 @@ vec3 worn(vec3 c, vec2 p, float h, bool big, vec2 at) {
   return c;
 }`;
 // Ground pictures repeat by world position; a second, larger sample hides the repeat.
+let lite = false; // phones: no reflections of the sky on the ground, a paler ground instead
 function ground(name, size, tint, extra = '') {
-  const map = texLoader.load(`./assets/tex/${name}_diff.webp`); map.wrapS = map.wrapT = THREE.RepeatWrapping; map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = 8;
+  const map = texLoader.load(`./assets/tex/${name}_diff.webp`); map.wrapS = map.wrapT = THREE.RepeatWrapping; map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = lite ? 2 : 8;
   const m = new THREE.MeshStandardMaterial({ map, color: tint, roughness: .95, side: THREE.DoubleSide });
-  m.onBeforeCompile = s => { s.uniforms.uWet = uWet; s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vAt, vR; attribute float aHalf; varying float vH;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvAt = position.xz; vR = uv; vH = aHalf;');
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vAt, vR; varying float vH; uniform float uWet; float gPud = 0., gH = 0.; float hh(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); } float nn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(hh(i), hh(i + vec2(1, 0)), f.x), mix(hh(i + vec2(0, 1)), hh(i + vec2(1, 1)), f.x), f.y); } float boxd(vec2 p, vec2 b) { vec2 d = abs(p) - b; return max(d.x, d.y); }' + ROAD)
-      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n{ float hgt = dot(t1, vec3(.33)) * .035 + gH, nr = smoothstep(16., 3., length(vViewPosition)); vec3 sx = dFdx(-vViewPosition), sy = dFdy(-vViewPosition), r1 = cross(sy, normal), r2 = cross(normal, sx); float dt = dot(sx, r1); normal = normalize(abs(dt) * normal - nr * clamp(sign(dt) * (dFdx(hgt) * r1 + dFdy(hgt) * r2), -abs(dt) * .6, abs(dt) * .6)); }').replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(roughness, mix(.55, .06, gPud), uWet);').replace('#include <map_fragment>', `vec3 t1 = texture2D(map, vAt / ${size.toFixed(1)}).rgb, t2 = texture2D(map, vAt.yx / ${(size * 5.3).toFixed(1)}).rgb; diffuseColor.rgb *= t1 * mix(vec3(1.), t2 * 2.2, .45); ${extra} gPud = smoothstep(.36, .3, texture2D(map, vAt / 60., 3.).g * 1.3); diffuseColor.rgb *= 1. - uWet * (.32 + gPud * .25);`); };
+  m.onBeforeCompile = s => { s.uniforms.uWet = uWet; s.uniforms.uNoise = uNoise; s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vAt, vR; attribute float aHalf; varying float vH;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvAt = position.xz; vR = uv; vH = aHalf;');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vAt, vR; varying float vH; uniform float uWet; float gPud = 0., gH = 0.; float hh(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); } ' + NOISE('nn') + ' float boxd(vec2 p, vec2 b) { vec2 d = abs(p) - b; return max(d.x, d.y); }' + ROAD)
+      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n{ float hgt = dot(t1, vec3(.33)) * .035 + gH, nr = smoothstep(16., 3., length(vViewPosition)); vec3 sx = dFdx(-vViewPosition), sy = dFdy(-vViewPosition), r1 = cross(sy, normal), r2 = cross(normal, sx); float dt = dot(sx, r1); normal = normalize(abs(dt) * normal - nr * clamp(sign(dt) * (dFdx(hgt) * r1 + dFdy(hgt) * r2), -abs(dt) * .6, abs(dt) * .6)); }').replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(roughness, mix(.55, .06, gPud), uWet);').replace('#include <map_fragment>', `vec3 t1 = texture2D(map, vAt / ${size.toFixed(1)}).rgb, t2 = texture2D(map, vAt.yx / ${(size * 5.3).toFixed(1)}).rgb; diffuseColor.rgb *= t1 * mix(vec3(1.), t2 * 2.2, .45); ${extra} gPud = smoothstep(.36, .3, texture2D(map, vAt / 60., 3.).g * 1.3); diffuseColor.rgb *= 1. - uWet * (.32 + gPud * .25);${lite ? ' diffuseColor.rgb = diffuseColor.rgb * 1.25 + vec3(.13, .155, .175);' : ''}`); };
   m.customProgramCacheKey = () => name + size + extra; return m;
 }
 
 export async function buildCity(scene, phone) {
+  lite = phone;
   const d = await (await fetch('./data/city.json')).json(); d.houses = d.houses.filter(h => Math.hypot(h[0] - 978, h[1] - 1801) > 34 && Math.hypot(h[0] - 1163, h[1] - 66) > 16); // the clock tower and the crossing stand free
   const root = new THREE.Group(); scene.add(root); uShop.value = shopPicture(phone); uWall.value = wallPicture(); uPlaster.value = texLoader.load('./assets/tex/painted_plaster_wall_diff.webp'); uPlaster.value.wrapS = uPlaster.value.wrapT = THREE.RepeatWrapping;
   // ground
