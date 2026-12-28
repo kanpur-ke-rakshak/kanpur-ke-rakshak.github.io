@@ -97,6 +97,12 @@ function facade(real) {
 }
 
 // ---------- flat ground, painted in order from the bottom up, so layers never flicker ----------
+// Cut one city-wide mesh into squares that share its points, so only the squares in view are drawn.
+export function tiles(m, S = 500) {
+  const g = m.geometry, p = g.attributes.position, n = m.isLine ? 2 : 3, ix = g.index?.array, N = ix ? ix.length : p.count, by = new Map(), at = i => ix ? ix[i] : i;
+  for (let i = 0; i < N; i += n) { const a = at(i), k = Math.floor(p.getX(a) / S) + ',' + Math.floor(p.getZ(a) / S); let l = by.get(k); if (!l) by.set(k, l = []); for (let j = 0; j < n; j++) l.push(at(i + j)); }
+  return [...by.values()].map(l => { const o = m.clone(false), q = o.geometry = new THREE.BufferGeometry(), b = new THREE.Box3(), v = new THREE.Vector3(); for (const k in g.attributes) q.setAttribute(k, g.attributes[k]); q.setIndex(l); for (const i of l) b.expandByPoint(v.fromBufferAttribute(p, i)); q.boundingBox = b; q.boundingSphere = b.getBoundingSphere(new THREE.Sphere()); return o; });
+}
 const flat = (o, order) => { o.renderOrder = order; o.material.depthWrite = false; o.receiveShadow = true; o.matrixAutoUpdate = false; return o; };
 function ribbon(list, y = 0) { // [{q, w, off?}] -> one mesh, uv in metres
   const pos = [], uv = [], ix = [], half = [];
